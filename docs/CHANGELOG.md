@@ -1,5 +1,14 @@
 # ChickMark Change Log
 
+- 2026-11-20: Connected the hatchery dashboard to scoped operational receipts, placements, hatch results and machine, house and sample detail records.
+
+- 2026-10-07: Replaced the shared sampling chip/tab stack with a responsive
+  branch navigator and tray list, quiet selected-row styling, sample serials,
+  and one menu for selected-path editing and confirmed removal. Preserved
+  registered pickers, paired identities, branch selection, legacy values, and
+  read-only guards; added Arabic labels and narrow RTL coverage. Updated
+  sampling widget tests to use registered catalog fakes and menu interactions.
+
 - 2026-10-06: Rendered shared sampling choices as nested, horizontally
   scrollable tab rows with a filled, bold, underlined active tab. Preserved
   existing branch selection and paired-level behavior while retaining chip

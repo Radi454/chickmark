@@ -1,3 +1,4 @@
+import '../operations/hatchery_operations_panel.dart';
 import 'dart:async';
 
 import 'package:hatchaudit/localized_material.dart';
@@ -473,6 +474,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           _buildCascadeFilter(provider),
           const SizedBox(height: AppSizes.spaceLg),
+          if (provider.selectedCustomerId != null &&
+              provider.selectedHatcheryId != null &&
+              provider.selectedFlockId == null) ...[
+            HatcheryOperationsPanel(
+              key: ValueKey((
+                _preparedUserScope,
+                provider.selectedCustomerId,
+                provider.selectedHatcheryId,
+              )),
+              customer: provider.selectedCustomerId!,
+              hatchery: provider.selectedHatcheryId!,
+              name:
+                  provider.hatcheries
+                      .where((h) => h.id == provider.selectedHatcheryId)
+                      .firstOrNull
+                      ?.name ??
+                  context.tr('Hatchery'),
+            ),
+            const SizedBox(height: AppSizes.spaceLg),
+          ],
           LabAnalysisDashboardSection(
             summaries: provider.labAnalysisSummaries,
             isLoading: provider.isLoadingLabAnalysis,
