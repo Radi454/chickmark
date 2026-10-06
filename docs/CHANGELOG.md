@@ -1,5 +1,10 @@
 # ChickMark Change Log
 
+- 2026-10-06: Rendered shared sampling choices as nested, horizontally
+  scrollable tab rows with a filled, bold, underlined active tab. Preserved
+  existing branch selection and paired-level behavior while retaining chip
+  typography from the app theme.
+
 - 2026-10-06: Resolved the Egg quality flock header through the customer
   reference lookup, matching Home's flock name while retaining the stable UUID
   in audit context and persistence. Aligned Egg screen regressions with the
