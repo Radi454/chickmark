@@ -204,6 +204,10 @@ The production web app is deployed from `main` to GitHub Pages at
 with `/chickmark/` as its base path and supplies only the Supabase URL and
 public anonymous key from repository secrets. The deployment does not compile
 the local OpenRouter key or the development auth bypass into the browser app.
+The Pages build gives the compiled app and bootstrap content-hashed filenames
+and points the entry HTML at them, so a previous deployment’s cached JavaScript
+cannot replace the current app. Legacy filenames remain available; the SQLite
+worker and browser application data are preserved.
 Local macOS development uses `make run-macos` for a debug desktop run and
 `make build-macos` for a packaged desktop build; both use the same ignored
 `.env` Supabase credentials as the mobile run/build shortcuts. Direct
@@ -769,9 +773,11 @@ Station save behavior:
   SQLite v65 backfills existing rows without changing their measurements,
   identity, provenance, or sync bookkeeping. The migration-only cloud mirror
   never trusts caller-supplied quality caches: every insert and measurement
-  update receives a conservative `legacy_quality_unclassified` flag. A pulled
-  row is classified exactly from the generated registry when SQLite stores it,
-  including rows from older clients that omit both cache columns.
+  update receives a conservative `legacy_quality_unclassified` flag. The
+  deterministic helper used by the cloud cache trigger is executable by
+  authenticated and service-role writers, and remains unavailable to anon. A
+  pulled row is classified exactly from the generated registry when SQLite
+  stores it, including rows from older clients that omit both cache columns.
 - SQLite v66 stores Chick weights, YFBM pairs, vent temperatures, Pasgar
   tallies, postmortem tallies/severity, and culled-chick counts as normalized
   `chick_quality_observation` children. Observation shape, key, unit, list
@@ -1129,13 +1135,14 @@ Quality cards, and station notes.
 
 Chicks uses a split workbench structure instead of tabs. The screen
 starts with a blue gradient Audit Station card showing Chick quality and the
-selected hatchery context. The workbench uses two columns on wide screens and
-collapses into one scrollable column on smaller screens. The Chicks screen does
-not render its own sticky save footer; visit sessions use the session-level
-Back / Next Station navigation, and standalone editor saves are handled outside
-this embedded workbench. When opened from a resumed visit session, Chicks
-restores all saved comparison sample rows and linked normalized samples before
-rendering the workbench.
+selected hatchery name from the customer reference lookup, falling back to its
+stored ID when the lookup is unavailable. The workbench uses two columns on
+wide screens and collapses into one scrollable column on smaller screens. The
+Chicks screen does not render its own sticky save footer; visit sessions use
+the session-level Back / Next Station navigation, and standalone editor saves
+are handled outside this embedded workbench. When opened from a resumed visit
+session, Chicks restores all saved comparison sample rows and linked normalized
+samples before rendering the workbench.
 
 The left workbench column starts directly with Chick Quality sampling controls
 without a separate panel header, then contains expandable Pasgar Score, YFBM,
@@ -1222,8 +1229,10 @@ Older percentage-only payloads remain readable. Derived dashboard fields store
 total affected percentage, top category, and top subtype.
 
 The right workbench column contains Chick Weights & Uniformity. Its embedded
-blue flock card shows flock, breed, and BMK age inside one compact translucent
-context strip and omits the previous `Uniform`/`Review` title pill; edit flows
+blue flock card resolves the flock display name from the customer reference
+lookup and shows it with breed and BMK age inside one compact translucent
+context strip, falling back to the stored flock ID when the lookup is
+unavailable. It omits the previous `Uniform`/`Review` title pill; edit flows
 fall back to the selected flock breed when a Chicks audit row does not carry a
 legacy breed field. Resumed visit sessions prefer the live Flock Manager row
 for Chicks breed and age, so correcting a flock from 30 to 37 weeks updates the
@@ -1264,10 +1273,11 @@ Fresh Egg, Candled Egg, and Residue / Hatch Day. The Breakout Type card keeps
 the selector beside the header title on wider layouts and stacks it vertically
 on mobile. The Breakout Type and metadata cards use the same minimum height but
 can grow when wrapped content needs more room, avoiding clipped or unbounded
-layouts. The metadata card shows auto-filled flock, breed, and read-only BMK
-age as three
+layouts. The metadata card shows the flock display name resolved through the
+customer reference lookup, along with breed and read-only BMK age, as three
 equal-width tiles in one row; long flock or breed values wrap inside their own
-tile instead of pushing the BMK Age tile to another row. Storage Days is an
+tile instead of pushing the BMK Age tile to another row. When the reference
+lookup is unavailable, the stored flock ID is shown. Storage Days is an
 entry field in a shorter light-grey entry card with no section heading, defaults
 to `0`, treats blank or older missing values as `0`, and clears its default zero
 on focus for faster replacement;
@@ -2069,7 +2079,12 @@ panels and attaches validated sampling metadata before the row upsert.
 SQLite version 83 includes `panel_sampling_states`, `panel_sampling_nodes`, and
 `panel_sample_serial_reservations` plus sampling metadata columns on all nine
 panel tables. Startup sync uploads sampling before measurements and pulls it
-before measurement rows. Server serial reconciliation uses a session/panel lock
+before measurement rows. Sampling uploads isolate each session/panel in both
+the initial and reconciled passes; a rejected visit does not block another
+visit’s sampling rows. Sampling retry backoff is scoped to each table and
+session/panel group, so a failed group does not delay retries for another visit.
+Failed groups retain their dirty state and block only their own measurement
+uploads. Server serial reconciliation uses a session/panel lock
 and deterministic collision repair; failed or deferred reconciliation blocks
 measurement uploads. Reservations survive branch deletion and stale snapshots
 cannot lower the serial high-watermark or a reconciled reservation.
@@ -5252,12 +5267,19 @@ sync can surface a Home-screen cloud notice
 for sessions and other records pulled from another device after the local
 database has previously synced. A successful foreground `Sync Now` action in
 Home or Settings acknowledges that notice so it disappears after the user
-manually syncs; offline or failed sync attempts leave the notice intact. The
-Flutter Web sync path pulls photo metadata but skips the native-file photo
-cache/upload pass, because browsers do not expose an application documents
-directory. This keeps Supabase row sync successful on web while preserving
-remote photo references; dashboard photo renderers turn those references into
-short-lived signed storage URLs. The authenticated shell also requests a
+manually syncs; offline or failed sync attempts leave the notice intact. Flutter Web stores captured and selected photos as compressed JPEG data URIs
+in the local photo records, so browser photos survive reloads without a native
+application documents directory. Photo sync uploads these bytes to private
+storage and sends remote path metadata; panel upserts strip inline image bytes.
+On reopen, matching photo metadata restores scalar photo fields, setter EST
+and hatcher CVT maps, and PM photo lists before reconstructing station forms
+and sampling drafts. Existing local references are preserved. Shared photo
+renderers display local bytes or resolve remote paths to short-lived signed
+storage URLs. Native capture and file caching keep using application files. Ordinary photo
+uploads omit an empty observation association. Metadata re-homing clears empty
+associations on current schemas and retries without that optional field only
+when a legacy cloud schema reports it missing. Nonempty observation associations
+are preserved and do not use that fallback. The authenticated shell also requests a
 debounced sync after local customer, hatchery, flock, audit-session, or panel
 writes and on resume. Connectivity causes a run only on a verified reconnect
 transition, not on every interface event. Concurrent requests share one sync

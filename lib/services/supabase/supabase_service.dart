@@ -8,6 +8,7 @@ import '../../core/security/safe_debug_log.dart';
 import '../../core/security/security_policy.dart';
 import '../../data/models/panel_sample_schema.dart';
 import '../../data/models/photo_model.dart';
+import '../photo/photo_data_uri.dart';
 import '../../data/models/user_model.dart';
 import '../../data/repositories/performance_sync_repository.dart';
 import '../../data/repositories/user_repository.dart';
@@ -694,9 +695,11 @@ class SupabaseService {
       throw StateError('Supabase sync is not available');
     }
 
-    final file = File(photo.filePath);
-    final bytes = await file.readAsBytes();
-    final extension = _fileExtension(photo.filePath);
+    final inlineBytes = parseDurablePhotoDataUri(photo.filePath);
+    final bytes = inlineBytes ?? await File(photo.filePath).readAsBytes();
+    final extension = inlineBytes == null
+        ? _fileExtension(photo.filePath)
+        : 'jpg';
     final storagePath =
         '${photo.sessionId}/${photo.panelName}/${photo.panelRowId}/${photo.id}.$extension';
 
@@ -714,7 +717,7 @@ class SupabaseService {
     final remotePhotoPath = SupabaseSecurityPolicy.isPublicPhotoUrlEnabled
         ? _client.storage.from('photos').getPublicUrl(storagePath)
         : 'supabase://photos/$storagePath';
-    await _upsertWithFallback('photos', {
+    final metadata = <String, dynamic>{
       'id': photo.id,
       'filePath': remotePhotoPath,
       'description': photo.description,
@@ -723,24 +726,54 @@ class SupabaseService {
       'panelName': photo.panelName,
       'panelRowId': photo.panelRowId,
       'fieldKey': photo.fieldKey,
-      'observationId': photo.observationId,
       'uploadStatus': 'synced',
-    });
+    };
+    final observationId = photo.observationId?.trim();
+    if (observationId != null && observationId.isNotEmpty) {
+      metadata['observationId'] = observationId;
+    }
+    await _upsertWithFallback('photos', metadata);
   }
 
   Future<void> upsertPhotoMetadata(PhotoModel photo) async {
     if (!await _prepareRemoteAccess()) {
       throw StateError('Supabase sync is not available');
     }
-    final updated = await _client
-        .from('photos')
-        .update({
-          'panel_name': photo.panelName,
-          'panel_row_id': photo.panelRowId,
-          'observation_id': photo.observationId,
-        })
-        .eq('id', photo.id)
-        .select('id');
+    final observationId = photo.observationId?.trim();
+    final update = <String, dynamic>{
+      'panel_name': photo.panelName,
+      'panel_row_id': photo.panelRowId,
+      // Keep null here so modern schemas clear stale associations. Legacy
+      // schemas without the optional column retry below without this key.
+      'observation_id': observationId == null || observationId.isEmpty
+          ? null
+          : observationId,
+    };
+    List<Map<String, dynamic>> updated;
+    try {
+      updated = await _client
+          .from('photos')
+          .update(update)
+          .eq('id', photo.id)
+          .select('id');
+    } on PostgrestException catch (error) {
+      final missingOptionalColumn =
+          error.code == 'PGRST204' &&
+          error.message.toLowerCase().contains('observation_id') &&
+          error.message.toLowerCase().contains('photos');
+      if (observationId != null && observationId.isNotEmpty ||
+          !missingOptionalColumn) {
+        rethrow;
+      }
+      updated = await _client
+          .from('photos')
+          .update({
+            'panel_name': photo.panelName,
+            'panel_row_id': photo.panelRowId,
+          })
+          .eq('id', photo.id)
+          .select('id');
+    }
     if (!photoMetadataUpdateAcknowledged(updated, photo.id)) {
       throw StateError('Remote photo metadata row was not found');
     }
@@ -1165,9 +1198,12 @@ class SupabaseService {
     String table,
     Map<String, dynamic> row,
   ) async {
-    final safeRow = _stripLocalOnlyColumns(table, row);
+    final cleanRow = stripInlinePhotoDataUris(row);
+    final safeRow = _stripLocalOnlyColumns(table, cleanRow);
     try {
-      await _client.from(table).upsert(toSupabaseUpsertPayload(table, row));
+      await _client
+          .from(table)
+          .upsert(toSupabaseUpsertPayload(table, cleanRow));
     } catch (_) {
       await _client.from(table).upsert(safeRow);
     }
@@ -1179,7 +1215,10 @@ class SupabaseService {
     bool verifyAffectedRows = false,
     String selectColumns = 'id',
   }) async {
-    final safeRows = rows
+    final cleanRows = rows
+        .map(stripInlinePhotoDataUris)
+        .toList(growable: false);
+    final safeRows = cleanRows
         .map((row) => _stripLocalOnlyColumns(table, row))
         .toList(growable: false);
     List<dynamic>? persistedRows;
@@ -1187,7 +1226,9 @@ class SupabaseService {
       final request = _client
           .from(table)
           .upsert(
-            rows.map((row) => toSupabaseUpsertPayload(table, row)).toList(),
+            cleanRows
+                .map((row) => toSupabaseUpsertPayload(table, row))
+                .toList(),
           );
       if (verifyAffectedRows) {
         persistedRows = await request.select(selectColumns);

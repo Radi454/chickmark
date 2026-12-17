@@ -9,10 +9,45 @@
   read-only guards; added Arabic labels and narrow RTL coverage. Updated
   sampling widget tests to use registered catalog fakes and menu interactions.
 
+- 2026-10-06: Granted authenticated and service-role writers execution on the
+  deterministic Chick legacy quality flag helper required by the cloud cache
+  trigger, without granting anon access or changing the helper's security mode.
+
+- 2026-10-06: Resolved the Chicks Hatchery banner, Chick Weights Flock tile,
+  and Hatch Analysis FLOCK tile through customer reference data so they show
+  names while keeping UUIDs in audit context and persistence. Added widget
+  regressions for resolved flock and hatchery labels.
+
+- 2026-10-06: Scoped sampling retry backoff to each table and session/panel
+  group so a failing visit cannot postpone retries for unrelated sampling
+  groups. Added a regression covering an immediately retryable successful QA
+  group alongside an unrelated group in backoff.
+
+- 2026-10-06: Kept ordinary photo metadata uploads compatible with legacy cloud
+  schemas missing observation_id. Preserved association clearing on current
+  schemas and rejected missing-column fallback for linked observations. Added
+  upload and metadata-update HTTP regressions.
+
+- 2026-10-06: Enabled browser photo capture and gallery persistence with compressed
+  JPEG bytes in local records, private-storage uploads, and shared photo previews.
+  Removed inline image bytes from cloud panel payloads and restored photo-backed
+  fields from metadata when reopening station forms and sampling drafts. Native
+  file capture and caching retain their existing behavior.
+
 - 2026-10-06: Rendered shared sampling choices as nested, horizontally
   scrollable tab rows with a filled, bold, underlined active tab. Preserved
   existing branch selection and paired-level behavior while retaining chip
   typography from the app theme.
+
+- 2026-10-06: Isolated sampling uploads by visit and panel in both upload
+  passes, preventing a rejected parent reference from blocking valid visits.
+  Preserved serial reconciliation, dirty cutoffs, retry backoff, and cloud
+  permissions; failed groups keep their measurements pending.
+
+- 2026-10-06: Fingerprinted Pages bootstrap and compiled app filenames after
+  the release build to avoid stale JavaScript after deployments. Kept legacy
+  assets available and preserved the SQLite worker and browser data. Added
+  deployment wrapper and service-worker manifest regressions.
 
 - 2026-10-06: Resolved the Egg quality flock header through the customer
   reference lookup, matching Home's flock name while retaining the stable UUID
